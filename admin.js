@@ -29,20 +29,30 @@ async function dados(id) {
 async function formObra(o = {}) {
   const clientes = (await DB.list("perfis")).filter(p => !p.admin);
   const fotos = o.id ? await Promise.all((await DB.list("fotos", { obra_id: o.id })).map(async f => ({ ...f, u: await DB.url("obras", f.path) }))) : [];
+  const marcado = (o.id ? o.portfolio : true) ? "checked" : "";
   return `<form id="fobra" class="card pad">${campo("Nome da obra", "nome", "text", o.nome, "required")}
     ${select("Cliente vinculado", "cliente_id", [["", "Sem cliente vinculado"], ...clientes.map(c => [c.id, `${c.nome} (${c.email})`])], o.cliente_id)}
     <div class="duo">${campo("Nome que aparece no site", "cliente_exibicao", "text", o.cliente_exibicao, 'placeholder="só o primeiro nome"')}${campo("Bairro", "bairro", "text", o.bairro)}</div>
     ${select("Etapa atual", "etapa", ETAPAS.map(e => [e, e]), o.etapa)}
-    <label>Adicionar fotos<input name="arquivos" type="file" accept="image/*" multiple></label>
-    <div class="fotos">${fotos.map(f => `<figure><img src="${esc(f.u)}" alt="Foto da obra"><button type="button" class="x" data-del="fotos" data-id="${esc(f.id)}" data-path="${esc(f.path)}">Excluir</button></figure>`).join("")}</div>
-    <label class="lin"><input type="checkbox" name="portfolio" ${o.portfolio ? "checked" : ""}>Mostrar no portfólio (cliente autorizou)</label>
-    <button>Salvar obra</button></form>${o.id ? `<button type="button" class="x" data-del="obras" data-id="${esc(o.id)}">Excluir obra inteira</button>` : ""}`;
+    <label>Descrição da obra (aparece na página pública)<textarea name="descricao" rows="4" placeholder="Ex.: reforma completa de banheiro, troca de piso e revestimento…">${esc(o.descricao)}</textarea></label>
+    <label>Adicionar fotos ou vídeos (vídeo até 60 s e 50 MB)<input name="arquivos" type="file" accept="image/*,video/*" multiple></label>
+    <div class="fotos">${fotos.map(f => `<figure>${f.tipo === "video" ? `<video src="${esc(f.u)}" controls playsinline preload="metadata"></video>` : `<img src="${esc(f.u)}" alt="Foto da obra">`}<button type="button" class="x" data-del="fotos" data-id="${esc(f.id)}" data-path="${esc(f.path)}">Excluir</button></figure>`).join("")}</div>
+    <label class="lin"><input type="checkbox" name="portfolio" ${marcado}>Mostrar no portfólio (cliente autorizou)</label>
+    <button>Salvar obra</button></form>${o.id ? `<a class="btn sec" target="_blank" href="index.html#/obra/${esc(o.id)}">Ver página pública da obra</a><button type="button" class="x" data-del="obras" data-id="${esc(o.id)}">Excluir obra inteira</button>` : ""}`;
 }
 function ligarObra(id) {
   ao("#fobra", async (d, f) => {
-    const obj = { nome: d.nome, cliente_id: d.cliente_id || null, cliente_exibicao: d.cliente_exibicao, bairro: d.bairro, etapa: d.etapa, portfolio: !!d.portfolio };
+    const arquivos = [...f.arquivos.files];
+    for (const a of arquivos) if (a.type.startsWith("video/")) {
+      if (a.size > 50 * 1048576) throw Error(`O vídeo "${a.name}" passa de 50 MB.`);
+      if ((await U.duracao(a)) > 61) throw Error(`O vídeo "${a.name}" passa de 60 segundos.`);
+    }
+    const obj = { nome: d.nome, cliente_id: d.cliente_id || null, cliente_exibicao: d.cliente_exibicao, bairro: d.bairro, etapa: d.etapa, descricao: d.descricao || null, portfolio: !!d.portfolio };
     const o = id ? await DB.put("obras", { id, ...obj }) : await DB.add("obras", obj);
-    for (const a of f.arquivos.files) await DB.add("fotos", { obra_id: o.id, path: await DB.upload("obras", o.id, await U.reduzir(a, 1600)) });
+    for (const a of arquivos) {
+      const video = a.type.startsWith("video/");
+      await DB.add("fotos", { obra_id: o.id, tipo: video ? "video" : "foto", path: await DB.upload("obras", o.id, video ? a : await U.reduzir(a, 1600)) });
+    }
     U.aviso("Obra salva."); const h = "#/obra/" + o.id; location.hash === h ? render() : location.hash = h;
   });
 }
