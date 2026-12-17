@@ -11,6 +11,7 @@ function topo(rota) {
 const redes = () => `<div class="duo">${[["instagram", "Instagram"], ["facebook", "Facebook"]].filter(([k]) => U.link(cfg[k])).map(([k, n]) => `<a class="btn sec" target="_blank" rel="noopener" href="${esc(cfg[k])}">${n}</a>`).join("")}</div>`;
 const barra = e => `<div class="barra"><i style="width:${(ETAPAS.indexOf(e) + 1) / ETAPAS.length * 100}%"></i></div>`;
 const campo = (rotulo, nome, tipo = "text", extra = "required") => `<label>${rotulo}<input name="${nome}" type="${tipo}" ${extra}></label>`;
+const ordem = (a, b) => String(a.criado_em || "").localeCompare(String(b.criado_em || ""));
 function enviar(fn) {
   const f = tela.querySelector("form");
   f.onsubmit = async ev => { ev.preventDefault(); const b = f.querySelector("button"); b.disabled = true;
@@ -21,12 +22,26 @@ const telas = {
   async ""() {
     const obras = (await DB.list("obras", { portfolio: true })).sort((a, b) => String(b.criado_em).localeCompare(a.criado_em));
     const cards = await Promise.all(obras.map(async o => {
-      const f = (await DB.list("fotos", { obra_id: o.id }))[0], u = f ? await DB.url("obras", f.path) : "";
-      return `<article class="card">${u ? `<img class="capa" src="${esc(u)}" alt="${esc(o.nome)}">` : '<div class="capa vazio">Sem foto ainda</div>'}<div class="pad"><strong>${esc(o.nome)}</strong>
-        <span class="sub">${esc([o.cliente_exibicao, o.bairro].filter(Boolean).join(" · "))}</span>${barra(o.etapa)}<span class="sub">Etapa: ${esc(o.etapa)}</span></div></article>`;
+      const f = (await DB.list("fotos", { obra_id: o.id })).sort(ordem).find(x => x.tipo !== "video"), u = f ? await DB.url("obras", f.path) : "";
+      return `<a href="#/obra/${esc(o.id)}" style="text-decoration:none;color:inherit"><article class="card">${u ? `<img class="capa" src="${esc(u)}" alt="${esc(o.nome)}">` : '<div class="capa vazio">Sem foto ainda</div>'}<div class="pad"><strong>${esc(o.nome)}</strong>
+        <span class="sub">${esc([o.cliente_exibicao, o.bairro].filter(Boolean).join(" · "))}</span>${barra(o.etapa)}<span class="sub">Etapa: ${esc(o.etapa)}</span></div></article></a>`;
     }));
     return `<h1>Sua obra ou reforma, do começo ao acabamento</h1><a class="btn" href="#/visita">Solicitar visita para orçamento</a>
       <h2>Obras em destaque</h2><div class="grade">${cards.join("") || '<p class="sub">Em breve.</p>'}</div>${redes()}`;
+  },
+  async obra(id) {
+    const [o] = id ? await DB.list("obras", { id }) : [];
+    if (!o || !(o.portfolio || eu?.admin || (eu && o.cliente_id === eu.id)))
+      return `<h1>Obra não encontrada</h1><p class="sub">Esta obra não existe ou não está disponível para visitantes.</p><a class="btn sec" href="#/">Voltar ao início</a>`;
+    const midias = await Promise.all((await DB.list("fotos", { obra_id: o.id })).sort(ordem).map(async f => ({ tipo: f.tipo, u: await DB.url("obras", f.path) })));
+    const fotos = midias.filter(m => m.tipo !== "video" && m.u), videos = midias.filter(m => m.tipo === "video" && m.u);
+    return `<a href="#/">← Todas as obras</a><h1>${esc(o.nome)}</h1>
+      <p class="sub">${esc([o.cliente_exibicao, o.bairro].filter(Boolean).join(" · "))}</p>
+      <section class="card pad">${barra(o.etapa)}<span class="sub">Etapa atual: ${esc(o.etapa)}</span></section>
+      ${o.descricao ? `<section class="card pad"><h2>Sobre a obra</h2><p style="white-space:pre-line">${esc(o.descricao)}</p></section>` : ""}
+      ${videos.length ? `<h2>Vídeos</h2><div class="grade">${videos.map(v => `<video class="midia" src="${esc(v.u)}" controls playsinline preload="metadata"></video>`).join("")}</div>` : ""}
+      <h2>Fotos</h2>${fotos.length ? `<div class="fotos">${fotos.map((f, n) => `<figure><a href="${esc(f.u)}" target="_blank" rel="noopener"><img src="${esc(f.u)}" alt="Foto ${n + 1} da obra ${esc(o.nome)}" loading="lazy"></a></figure>`).join("")}</div>` : '<p class="sub">Ainda não há fotos.</p>'}
+      <a class="btn" href="#/visita">Quero uma obra como esta — solicitar visita</a>`;
   },
   async feed() {
     const l = (await DB.list("publicacoes")).sort((a, b) => String(b.criado_em).localeCompare(a.criado_em));
@@ -62,10 +77,11 @@ const telas = {
     if (!eu) return telas.entrar();
     const l = await DB.list("obras", { cliente_id: eu.id });
     const c = await Promise.all(l.map(async o => {
-      const fotos = await Promise.all((await DB.list("fotos", { obra_id: o.id })).map(f => DB.url("obras", f.path)));
+      const fotos = await Promise.all((await DB.list("fotos", { obra_id: o.id })).filter(f => f.tipo !== "video").map(f => DB.url("obras", f.path)));
       const i = ETAPAS.indexOf(o.etapa), fim = o.etapa === "Concluída";
       return `<section class="card pad"><h2>${esc(o.nome)}</h2><ul class="etapas">${ETAPAS.slice(0, -1).map((e, n) => `<li class="${fim || n < i ? "feita" : n === i ? "atual" : ""}">${e} · ${fim || n < i ? "concluída" : n === i ? "em andamento" : "a fazer"}</li>`).join("")}</ul>
-        <strong>Fotos da obra</strong><div class="fotos">${fotos.map((u, n) => `<figure><a href="${esc(u)}" target="_blank"><img src="${esc(u)}" alt="Foto ${n + 1}"></a></figure>`).join("")}</div>${fotos.length ? "" : '<p class="sub">Ainda não há fotos.</p>'}</section>`;
+        <strong>Fotos da obra</strong><div class="fotos">${fotos.map((u, n) => `<figure><a href="${esc(u)}" target="_blank"><img src="${esc(u)}" alt="Foto ${n + 1}"></a></figure>`).join("")}</div>${fotos.length ? "" : '<p class="sub">Ainda não há fotos.</p>'}
+        <a class="btn sec" href="#/obra/${esc(o.id)}">Ver página da obra</a></section>`;
     }));
     return `<h1>Minhas obras</h1><p class="sub">Olá, ${esc(eu.nome)}.</p>${c.join("") || '<p>Nenhuma obra vinculada à sua conta ainda.</p>'}`;
   }
@@ -81,10 +97,10 @@ let vez = 0;
 async function render() {
   const n = ++vez;
   try {
-    let rota = location.hash.replace(/^#\/?/, ""); if (!telas[rota]) rota = "";
+    let [rota, id] = location.hash.replace(/^#\/?/, "").split("/"); if (!telas[rota]) rota = "";
     eu = await DB.user(); cfg = (await DB.list("config"))[0] || {};
-    const html = await telas[rota](); if (n !== vez) return;
-    topo(rota); tela.innerHTML = html;
+    const html = await telas[rota](id); if (n !== vez) return;
+    topo(rota === "obra" ? "" : rota); tela.innerHTML = html;
     tela.className = ["visita", "entrar", "cadastro", "senha", "nova-senha"].includes(rota) || (rota === "obras" && !eu) ? "estreito" : "";
     const acao = rota === "obras" && !eu ? "entrar" : rota; depois[acao]?.();
   } catch (e) { tela.innerHTML = `<p>Não foi possível carregar: ${esc(e.message)}</p>`; }
