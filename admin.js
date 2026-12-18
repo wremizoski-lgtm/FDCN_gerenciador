@@ -65,7 +65,7 @@ function ligarObra(id) {
 async function formPost(obraId, p = {}, etapaPadrao = "") {
   const arqs = p.id ? await Promise.all((await DB.list("fotos", { post_id: p.id })).map(async f => ({ ...f, u: await DB.url("obras", f.path) }))) : [];
   return `<form id="fpost" class="card pad" data-obra="${esc(obraId)}" data-post="${esc(p.id || "")}">
-    <div class="duo">${campo("Data", "data", "date", p.data || U.hoje(), "required")}${select("Etiqueta da etapa", "etapa", [["", "Sem etiqueta"], ...ETAPAS.map(e => [e, e])], p.id ? p.etapa : etapaPadrao)}</div>
+    ${campo("Data", "data", "date", p.data || U.hoje(), "required")}${select("Etiqueta da etapa", "etapa", [["", "Sem etiqueta"], ...ETAPAS.map(e => [e, e])], p.id ? p.etapa : etapaPadrao)}
     <label>Texto<textarea name="texto" rows="4" placeholder="O que foi feito hoje…">${esc(p.texto)}</textarea></label>
     <label>Fotos ou vídeos (vídeo até 60 s e 50 MB)<input name="arquivos" type="file" accept="image/*,video/*" multiple></label>
     <div class="fotos">${arqs.map(f => `<figure>${f.tipo === "video" ? `<video src="${esc(f.u)}" controls playsinline preload="metadata"></video>` : `<img src="${esc(f.u)}" alt="Foto da publicação">`}<button type="button" class="x" data-del="fotos" data-id="${esc(f.id)}" data-path="${esc(f.path)}">Excluir</button></figure>`).join("")}</div>
