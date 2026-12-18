@@ -28,32 +28,58 @@ async function dados(id) {
 
 async function formObra(o = {}) {
   const clientes = (await DB.list("perfis")).filter(p => !p.admin);
-  const fotos = o.id ? await Promise.all((await DB.list("fotos", { obra_id: o.id })).map(async f => ({ ...f, u: await DB.url("obras", f.path) }))) : [];
+  const fotos = o.id ? await Promise.all((await DB.list("fotos", { obra_id: o.id })).filter(f => !f.post_id).map(async f => ({ ...f, u: await DB.url("obras", f.path) }))) : [];
   const marcado = (o.id ? o.portfolio : true) ? "checked" : "";
   return `<form id="fobra" class="card pad">${campo("Nome da obra", "nome", "text", o.nome, "required")}
     ${select("Cliente vinculado", "cliente_id", [["", "Sem cliente vinculado"], ...clientes.map(c => [c.id, `${c.nome} (${c.email})`])], o.cliente_id)}
     <div class="duo">${campo("Nome que aparece no site", "cliente_exibicao", "text", o.cliente_exibicao, 'placeholder="só o primeiro nome"')}${campo("Bairro", "bairro", "text", o.bairro)}</div>
     ${select("Etapa atual", "etapa", ETAPAS.map(e => [e, e]), o.etapa)}
     <label>Descrição da obra (aparece na página pública)<textarea name="descricao" rows="4" placeholder="Ex.: reforma completa de banheiro, troca de piso e revestimento…">${esc(o.descricao)}</textarea></label>
-    <label>Adicionar fotos ou vídeos (vídeo até 60 s e 50 MB)<input name="arquivos" type="file" accept="image/*,video/*" multiple></label>
+    <label>Adicionar à galeria da obra: fotos ou vídeos (vídeo até 60 s e 50 MB)<input name="arquivos" type="file" accept="image/*,video/*" multiple></label>
     <div class="fotos">${fotos.map(f => `<figure>${f.tipo === "video" ? `<video src="${esc(f.u)}" controls playsinline preload="metadata"></video>` : `<img src="${esc(f.u)}" alt="Foto da obra">`}<button type="button" class="x" data-del="fotos" data-id="${esc(f.id)}" data-path="${esc(f.path)}">Excluir</button></figure>`).join("")}</div>
     <label class="lin"><input type="checkbox" name="portfolio" ${marcado}>Mostrar no portfólio (cliente autorizou)</label>
     <button>Salvar obra</button></form>${o.id ? `<a class="btn sec" target="_blank" href="https://fdcn-aw-f6d5.vercel.app/#/obra/${esc(o.id)}">Ver página pública da obra</a><button type="button" class="x" data-del="obras" data-id="${esc(o.id)}">Excluir obra inteira</button>` : ""}`;
 }
+async function validarArquivos(l) {
+  for (const a of l) if (a.type.startsWith("video/")) {
+    if (a.size > 50 * 1048576) throw Error(`O vídeo "${a.name}" passa de 50 MB.`);
+    if ((await U.duracao(a)) > 61) throw Error(`O vídeo "${a.name}" passa de 60 segundos.`);
+  }
+}
+async function enviarArquivos(obraId, l, postId) {
+  for (const a of l) {
+    const video = a.type.startsWith("video/");
+    await DB.add("fotos", { obra_id: obraId, post_id: postId || null, tipo: video ? "video" : "foto", path: await DB.upload("obras", obraId, video ? a : await U.reduzir(a, 1600)) });
+  }
+}
 function ligarObra(id) {
   ao("#fobra", async (d, f) => {
     const arquivos = [...f.arquivos.files];
-    for (const a of arquivos) if (a.type.startsWith("video/")) {
-      if (a.size > 50 * 1048576) throw Error(`O vídeo "${a.name}" passa de 50 MB.`);
-      if ((await U.duracao(a)) > 61) throw Error(`O vídeo "${a.name}" passa de 60 segundos.`);
-    }
+    await validarArquivos(arquivos);
     const obj = { nome: d.nome, cliente_id: d.cliente_id || null, cliente_exibicao: d.cliente_exibicao, bairro: d.bairro, etapa: d.etapa, descricao: d.descricao || null, portfolio: !!d.portfolio };
     const o = id ? await DB.put("obras", { id, ...obj }) : await DB.add("obras", obj);
-    for (const a of arquivos) {
-      const video = a.type.startsWith("video/");
-      await DB.add("fotos", { obra_id: o.id, tipo: video ? "video" : "foto", path: await DB.upload("obras", o.id, video ? a : await U.reduzir(a, 1600)) });
-    }
+    await enviarArquivos(o.id, arquivos);
     U.aviso("Obra salva."); const h = "#/obra/" + o.id; location.hash === h ? render() : location.hash = h;
+  });
+}
+async function formPost(obraId, p = {}, etapaPadrao = "") {
+  const arqs = p.id ? await Promise.all((await DB.list("fotos", { post_id: p.id })).map(async f => ({ ...f, u: await DB.url("obras", f.path) }))) : [];
+  return `<form id="fpost" class="card pad" data-obra="${esc(obraId)}" data-post="${esc(p.id || "")}">
+    <div class="duo">${campo("Data", "data", "date", p.data || U.hoje(), "required")}${select("Etiqueta da etapa", "etapa", [["", "Sem etiqueta"], ...ETAPAS.map(e => [e, e])], p.id ? p.etapa : etapaPadrao)}</div>
+    <label>Texto<textarea name="texto" rows="4" placeholder="O que foi feito hoje…">${esc(p.texto)}</textarea></label>
+    <label>Fotos ou vídeos (vídeo até 60 s e 50 MB)<input name="arquivos" type="file" accept="image/*,video/*" multiple></label>
+    <div class="fotos">${arqs.map(f => `<figure>${f.tipo === "video" ? `<video src="${esc(f.u)}" controls playsinline preload="metadata"></video>` : `<img src="${esc(f.u)}" alt="Foto da publicação">`}<button type="button" class="x" data-del="fotos" data-id="${esc(f.id)}" data-path="${esc(f.path)}">Excluir</button></figure>`).join("")}</div>
+    <button>${p.id ? "Salvar publicação" : "Publicar no diário"}</button></form>`;
+}
+function ligarPost() {
+  ao("#fpost", async (d, f) => {
+    const oid = f.dataset.obra, pid = f.dataset.post, arquivos = [...f.arquivos.files], texto = (d.texto || "").trim();
+    if (!pid && !texto && !arquivos.length) throw Error("Escreva um texto ou escolha fotos ou vídeos.");
+    await validarArquivos(arquivos);
+    const obj = { obra_id: oid, data: d.data, etapa: d.etapa || null, texto: texto || null };
+    const p = pid ? await DB.put("obra_posts", { id: pid, ...obj }) : await DB.add("obra_posts", obj);
+    await enviarArquivos(oid, arquivos, p.id);
+    U.aviso("Publicação salva."); const h = "#/obra/" + oid; location.hash === h ? render() : location.hash = h;
   });
 }
 
@@ -64,11 +90,18 @@ const telas = {
   },
   async nova() { return `<h1>Cadastrar obra</h1>${await formObra()}`; },
   async obra(id) {
-    const d = await dados(id);
+    const d = await dados(id), posts = (await DB.list("obra_posts", { obra_id: id }).catch(() => [])).sort((a, b) => String(b.data).localeCompare(String(a.data)) || String(b.criado_em).localeCompare(String(a.criado_em)));
     const linhas = [["Valor da mão de obra", d.mao], ["Recebido do cliente", d.recebido], ["Falta receber", d.mao - d.recebido], ["Material usado", d.material], ["Pago a colaboradores", d.pago]];
     return `<div><a href="#/">← Obras</a><h1>${esc(d.o.nome)}</h1></div><div class="grade"><div class="pad"><section class="card">${linhas.map(([n, v]) => `<div class="item"><span>${n}</span><strong>${brl(v)}</strong></div>`).join("")}</section>
       ${[["materiais", "Materiais usados"], ["valores", "Valores e colaboradores"], ["pagar", "Registrar pagamento"], ["relmat", "Relatório de materiais"], ["relfin", "Relatório financeiro"]].map(([r, n]) => `<a class="btn sec" href="#/${r}/${esc(id)}">${n}</a>`).join("")}</div>
-      <div class="pad"><h2>Editar obra e fotos</h2>${await formObra(d.o)}</div></div>`;
+      <div class="pad"><h2>Diário da obra</h2><p class="sub">O que você publicar aqui aparece na página pública da obra.</p>${await formPost(id, {}, d.o.etapa)}
+      ${lista(posts.map(p => item(`${data(p.data)}${p.etapa ? " · " + p.etapa : ""}`, (p.texto || "Só mídia").slice(0, 90), "", `<a class="btn sec" href="#/post/${esc(p.id)}">Editar</a>${apagar("obra_posts", p.id)}`)), "Nenhuma publicação ainda.")}
+      <h2>Editar obra e galeria</h2>${await formObra(d.o)}</div></div>`;
+  },
+  async post(id) {
+    const [p] = await DB.list("obra_posts", { id }); if (!p) throw Error("Publicação não encontrada.");
+    const [o] = await DB.list("obras", { id: p.obra_id });
+    return `<div><a href="#/obra/${esc(p.obra_id)}">← ${esc(o?.nome || "Obra")}</a><h1>Editar publicação</h1></div>${await formPost(p.obra_id, p)}`;
   },
   async materiais(id) {
     const d = await dados(id);
@@ -127,7 +160,7 @@ const telas = {
 };
 
 const depois = {
-  nova: () => ligarObra(), obra: ligarObra,
+  nova: () => ligarObra(), obra: id => { ligarObra(id); ligarPost(); }, post: () => ligarPost(),
   materiais: id => ao("#f", async d => { await DB.add("materiais", { ...d, obra_id: id, quantidade: U.quantidade(d.quantidade), valor: U.dinheiro(d.valor) }); await salvo(); }),
   valores: id => { ao("#fmao", async d => { await DB.put("obra_valores", { id, mao_obra: U.dinheiro(d.mao_obra) }); await salvo(); });
     ao("#f", async d => { await DB.add("colaboradores", { ...d, obra_id: id, valor: U.dinheiro(d.valor) }); await salvo(); }); },
@@ -193,6 +226,7 @@ tela.addEventListener("click", async e => {
   try {
     const { del, id, path } = b.dataset;
     if (del === "obras") for (const f of await DB.list("fotos", { obra_id: id })) await DB.removeFile("obras", f.path);
+    if (del === "obra_posts") for (const f of await DB.list("fotos", { post_id: id })) await DB.removeFile("obras", f.path);
     if (path) await DB.removeFile(del === "fotos" ? "obras" : "feed", path);
     await DB.del(del, id); U.aviso("Excluído.");
     if (del === "obras") location.hash = "#/obras"; else render();
