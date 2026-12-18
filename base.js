@@ -7,7 +7,7 @@ const hoje = () => { const d = new Date(); return new Date(d - d.getTimezoneOffs
 /* ---------- utilidades ---------- */
 window.U = {
   PRONTO, hoje,
-  ETAPAS: ["Demolição", "Hidráulica", "Revestimento", "Acabamento", "Concluída"],
+  ETAPAS: ["Demolição", "Reforma", "Acabamento", "Concluído"],
   esc: s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])),
   brl: n => Number(n || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }),
   data: d => d ? String(d).slice(0, 10).split("-").reverse().join("/") : "",
