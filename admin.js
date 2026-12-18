@@ -38,7 +38,7 @@ async function formObra(o = {}) {
     <label>Adicionar fotos ou vídeos (vídeo até 60 s e 50 MB)<input name="arquivos" type="file" accept="image/*,video/*" multiple></label>
     <div class="fotos">${fotos.map(f => `<figure>${f.tipo === "video" ? `<video src="${esc(f.u)}" controls playsinline preload="metadata"></video>` : `<img src="${esc(f.u)}" alt="Foto da obra">`}<button type="button" class="x" data-del="fotos" data-id="${esc(f.id)}" data-path="${esc(f.path)}">Excluir</button></figure>`).join("")}</div>
     <label class="lin"><input type="checkbox" name="portfolio" ${marcado}>Mostrar no portfólio (cliente autorizou)</label>
-    <button>Salvar obra</button></form>${o.id ? `<a class="btn sec" target="_blank" href="index.html#/obra/${esc(o.id)}">Ver página pública da obra</a><button type="button" class="x" data-del="obras" data-id="${esc(o.id)}">Excluir obra inteira</button>` : ""}`;
+    <button>Salvar obra</button></form>${o.id ? `<a class="btn sec" target="_blank" href="https://fdcn-aw-f6d5.vercel.app/#/obra/${esc(o.id)}">Ver página pública da obra</a><button type="button" class="x" data-del="obras" data-id="${esc(o.id)}">Excluir obra inteira</button>` : ""}`;
 }
 function ligarObra(id) {
   ao("#fobra", async (d, f) => {
